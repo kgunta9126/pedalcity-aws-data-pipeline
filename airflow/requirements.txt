@@ -1,0 +1,2 @@
+# Keep this provider version compatible with the Airflow/MWAA version in use.
+apache-airflow-providers-amazon
