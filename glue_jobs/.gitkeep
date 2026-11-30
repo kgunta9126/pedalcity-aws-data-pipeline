@@ -1,0 +1,5 @@
+# PedalCity AWS Data Pipeline
+
+Place AWS Glue Python/PySpark scripts in this directory.
+
+The primary pipeline script should be named `pedalcity_pipeline.py`.

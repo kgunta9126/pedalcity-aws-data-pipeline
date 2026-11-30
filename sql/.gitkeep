@@ -1,0 +1,6 @@
+# PedalCity Athena Queries
+
+Place Athena queries for failed quality records and orphan station records in this directory:
+
+- `failed_quality.sql`
+- `orphan_stations.sql`
