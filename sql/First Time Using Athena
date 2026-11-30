@@ -1,0 +1,7 @@
+First Time Using Athena?
+Before running queries, Athena needs an output location. If prompted:
+
+Click Settings → Manage
+Set query result location to: s3://pedalcity-dataops-jhu-ale-11142026/athena-results/
+Click Save
+Then run your queries
