@@ -26,7 +26,7 @@ DEFAULT_ARGS = {
 with DAG(
     dag_id="pedalcity_data_pipeline",
     default_args=DEFAULT_ARGS,
-    description="Catalog raw files, run PedalCity Glue ETL, and validate clean trips.",
+    description="Catalog raw CSV files, run PedalCity Glue ETL, and validate outputs.",
     schedule="@daily",
     start_date=datetime(2026, 1, 1),
     catchup=False,
@@ -36,7 +36,7 @@ with DAG(
     wait_for_trips = S3KeySensor(
         task_id="wait_for_raw_trips",
         bucket_name="{{ var.value.pedalcity_bucket }}",
-        bucket_key="raw/trips/*.parquet",
+        bucket_key="raw/trips/*.csv",
         wildcard_match=True,
         aws_conn_id=AWS_CONN_ID,
         region_name=AWS_REGION,
@@ -48,7 +48,7 @@ with DAG(
     wait_for_stations = S3KeySensor(
         task_id="wait_for_raw_stations",
         bucket_name="{{ var.value.pedalcity_bucket }}",
-        bucket_key="raw/stations/*.parquet",
+        bucket_key="raw/stations/*.csv",
         wildcard_match=True,
         aws_conn_id=AWS_CONN_ID,
         region_name=AWS_REGION,
@@ -110,7 +110,26 @@ with DAG(
         max_tries=20,
     )
 
+    validate_quarantine = AthenaOperator(
+        task_id="validate_quarantine",
+        query="""
+            SELECT 'failed_quality' AS zone, COUNT(*) AS total
+            FROM quarantine_failed_quality
+            UNION ALL
+            SELECT 'orphan_stations' AS zone, COUNT(*) AS total
+            FROM quarantine_orphan_stations
+        """,
+        database=GLUE_DATABASE,
+        workgroup=GLUE_WORKGROUP,
+        aws_conn_id=AWS_CONN_ID,
+        sleep_time=30,
+        max_tries=20,
+    )
+
     [wait_for_trips, wait_for_stations] >> [crawl_raw_trips, crawl_raw_stations]
     [crawl_raw_trips, crawl_raw_stations] >> run_glue_job
     run_glue_job >> [crawl_clean_trips, crawl_failed_quality, crawl_orphan_stations]
-    [crawl_clean_trips, crawl_failed_quality, crawl_orphan_stations] >> validate_clean_trips
+    [crawl_clean_trips, crawl_failed_quality, crawl_orphan_stations] >> [
+        validate_clean_trips,
+        validate_quarantine,
+    ]
