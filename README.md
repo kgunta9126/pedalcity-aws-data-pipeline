@@ -33,6 +33,10 @@ AWS Glue ETL
 - Amazon Athena SQL querying
 - Apache Parquet columnar storage
 
+## Terraform Deployment Option
+
+To provision and manage the AWS resources with Terraform, see the separate [Terraform deployment README](terraform/README.md). This keeps the Terraform setup and deployment steps separate from the pipeline overview.
+
 ## Pipeline Logic
 
 1. Ingest raw trip data from Amazon S3.
