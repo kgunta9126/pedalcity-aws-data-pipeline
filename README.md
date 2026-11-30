@@ -33,9 +33,19 @@ AWS Glue ETL
 - Amazon Athena SQL querying
 - Apache Parquet columnar storage
 
-## Terraform Deployment Option
+## Deployment Options
 
-To provision and manage the AWS resources with Terraform, see the separate [Terraform deployment README](terraform/README.md). This keeps the Terraform setup and deployment steps separate from the pipeline overview.
+The pipeline infrastructure can be provisioned using different approaches:
+
+| Option | Best for | Skill level | Guide |
+|---|---|---|---|
+| Terraform | Multi-cloud infrastructure as code | Intermediate | [terraform/](terraform/README.md) |
+| AWS CloudFormation | AWS-native infrastructure as code | Intermediate | [cloudformation/](cloudformation/README.md) |
+| AWS CDK (Python) | Defining infrastructure with Python | Intermediate | [cdk/](cdk/README.md) |
+| AWS CLI | Scripted setup and repeatable commands | Beginner–Intermediate | [cli/](cli/README.md) |
+| AWS Console | Manual setup and learning AWS services | Beginner | Set up resources in the AWS Console |
+
+Each infrastructure option is documented separately. Choose one deployment method for an environment; the methods manage overlapping AWS resources and should not be applied together to the same resources.
 
 ## Pipeline Logic
 
@@ -54,13 +64,13 @@ To provision and manage the AWS resources with Terraform, see the separate [Terr
 pedalcity-aws-data-pipeline/
 ├── README.md
 ├── glue_jobs/
-│   └── pedalcity_pipeline.py
+│   └── pedalcity-clean-trips.py
 ├── sql/
-│   ├── failed_quality.sql
-│   └── orphan_stations.sql
-├── architecture/
-└── docs/
-    └── challenges.md
+├── docs/
+├── terraform/          # Terraform deployment and guide
+├── cloudformation/     # AWS CloudFormation template and guide
+├── cdk/                # AWS CDK app in Python and guide
+└── cli/                # AWS CLI deployment script and guide
 ```
 
 ## Key Concepts Demonstrated

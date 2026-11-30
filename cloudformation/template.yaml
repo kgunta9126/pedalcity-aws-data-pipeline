@@ -1,0 +1,162 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: PedalCity data-quality pipeline infrastructure
+
+Parameters:
+  BucketName:
+    Type: String
+    Description: Globally unique S3 bucket name for the pipeline
+  GlueDatabaseName:
+    Type: String
+    Default: pedalcity
+  GlueJobName:
+    Type: String
+    Default: pedalcity-data-quality-pipeline
+  GlueVersion:
+    Type: String
+    Default: '4.0'
+  GlueScriptKey:
+    Type: String
+    Default: scripts/pedalcity-clean-trips.py
+    Description: S3 key where the ETL script will be uploaded
+
+Resources:
+  PedalCityBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Ref BucketName
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      VersioningConfiguration:
+        Status: Enabled
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+
+  PedalCityDatabase:
+    Type: AWS::Glue::Database
+    Properties:
+      CatalogId: !Ref AWS::AccountId
+      DatabaseInput:
+        Name: !Ref GlueDatabaseName
+
+  GlueRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: glue.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSGlueServiceRole
+      Policies:
+        - PolicyName: PedalCityBucketAccess
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:GetBucketLocation
+                  - s3:ListBucket
+                Resource: !GetAtt PedalCityBucket.Arn
+              - Effect: Allow
+                Action:
+                  - s3:AbortMultipartUpload
+                  - s3:DeleteObject
+                  - s3:GetObject
+                  - s3:ListMultipartUploadParts
+                  - s3:PutObject
+                Resource: !Sub '${PedalCityBucket.Arn}/*'
+
+  PedalCityGlueJob:
+    Type: AWS::Glue::Job
+    Properties:
+      Name: !Ref GlueJobName
+      Role: !GetAtt GlueRole.Arn
+      GlueVersion: !Ref GlueVersion
+      WorkerType: G.1X
+      NumberOfWorkers: 2
+      Command:
+        Name: glueetl
+        ScriptLocation: !Sub 's3://${PedalCityBucket}/${GlueScriptKey}'
+        PythonVersion: '3'
+      DefaultArguments:
+        '--job-language': python
+        '--OUTPUT_BUCKET': !Ref PedalCityBucket
+        '--TempDir': !Sub 's3://${PedalCityBucket}/tmp/'
+        '--enable-metrics': 'true'
+        '--enable-job-insights': 'true'
+
+  RawTripsCrawler:
+    Type: AWS::Glue::Crawler
+    Properties:
+      Name: pedalcity-raw-trips-crawler
+      DatabaseName: !Ref PedalCityDatabase
+      Role: !GetAtt GlueRole.Arn
+      Targets:
+        S3Targets:
+          - Path: !Sub 's3://${PedalCityBucket}/raw/trips/'
+
+  RawStationsCrawler:
+    Type: AWS::Glue::Crawler
+    Properties:
+      Name: pedalcity-raw-stations-crawler
+      DatabaseName: !Ref PedalCityDatabase
+      Role: !GetAtt GlueRole.Arn
+      Targets:
+        S3Targets:
+          - Path: !Sub 's3://${PedalCityBucket}/raw/stations/'
+
+  CleanTripsCrawler:
+    Type: AWS::Glue::Crawler
+    Properties:
+      Name: pedalcity-clean-trips-crawler
+      DatabaseName: !Ref PedalCityDatabase
+      Role: !GetAtt GlueRole.Arn
+      Targets:
+        S3Targets:
+          - Path: !Sub 's3://${PedalCityBucket}/cleaned/trips/'
+
+  FailedQualityCrawler:
+    Type: AWS::Glue::Crawler
+    Properties:
+      Name: pedalcity-failed-quality-crawler
+      DatabaseName: !Ref PedalCityDatabase
+      Role: !GetAtt GlueRole.Arn
+      TablePrefix: quarantine_
+      Targets:
+        S3Targets:
+          - Path: !Sub 's3://${PedalCityBucket}/quarantine/failed_quality/'
+
+  OrphanStationsCrawler:
+    Type: AWS::Glue::Crawler
+    Properties:
+      Name: pedalcity-orphan-stations-crawler
+      DatabaseName: !Ref PedalCityDatabase
+      Role: !GetAtt GlueRole.Arn
+      TablePrefix: quarantine_
+      Targets:
+        S3Targets:
+          - Path: !Sub 's3://${PedalCityBucket}/quarantine/orphan_stations/'
+
+  PedalCityAthenaWorkgroup:
+    Type: AWS::Athena::WorkGroup
+    Properties:
+      Name: pedalcity-workgroup
+      WorkGroupConfiguration:
+        ResultConfiguration:
+          OutputLocation: !Sub 's3://${PedalCityBucket}/athena-results/'
+
+Outputs:
+  BucketName:
+    Value: !Ref PedalCityBucket
+  GlueDatabaseName:
+    Value: !Ref PedalCityDatabase
+  GlueJobName:
+    Value: !Ref PedalCityGlueJob
