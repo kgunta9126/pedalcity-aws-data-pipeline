@@ -8,7 +8,7 @@ from awsglue.job import Job
 from awsglue.dynamicframe import DynamicFrame
 from pyspark.sql.functions import col, when, array, lit, array_join
 
-args = getResolvedOptions(sys.argv, ['JOB_NAME'])
+args = getResolvedOptions(sys.argv, ['JOB_NAME', 'OUTPUT_BUCKET'])
 sc = SparkContext()
 glueContext = GlueContext(sc)
 spark = glueContext.spark_session
@@ -105,7 +105,7 @@ glueContext.write_dynamic_frame.from_options(
     connection_type="s3",
     format="glueparquet",
     connection_options={
-        "path": "s3://pedalcity-dataops-jhu-ale-11142026/cleaned/trips/",
+        "path": f"s3://{args['OUTPUT_BUCKET']}/cleaned/trips/",
         "partitionKeys": []
     },
     transformation_ctx="write_clean_trips"
@@ -117,7 +117,7 @@ glueContext.write_dynamic_frame.from_options(
     connection_type="s3",
     format="glueparquet",
     connection_options={
-        "path": "s3://pedalcity-dataops-jhu-ale-11142026/quarantine/orphan_stations/",
+        "path": f"s3://{args['OUTPUT_BUCKET']}/quarantine/orphan_stations/",
         "partitionKeys": []
     },
     transformation_ctx="write_orphan_trips"
@@ -129,7 +129,7 @@ glueContext.write_dynamic_frame.from_options(
     connection_type="s3",
     format="glueparquet",
     connection_options={
-        "path": "s3://pedalcity-dataops-jhu-ale-11142026/quarantine/failed_quality/",
+        "path": f"s3://{args['OUTPUT_BUCKET']}/quarantine/failed_quality/",
         "partitionKeys": []
     },
     transformation_ctx="write_failed_trips"

@@ -1,0 +1,11 @@
+# Terraform working directory and local state
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+crash.*.log
+
+# Local variable values may contain account-specific settings or secrets.
+terraform.tfvars
+*.auto.tfvars
