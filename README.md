@@ -1,116 +1,71 @@
 # PedalCity AWS Data Pipeline
 
-An end-to-end AWS ETL pipeline for cleaning and validating bike-share station and trip data. AWS Glue processes the data, Step Functions coordinates the jobs, and CloudWatch and SNS provide monitoring and failure notifications.
+An end-to-end ETL pipeline built on AWS to process bike share station and trip data.
 
 ## Architecture
 
 ```text
-EventBridge Scheduler (daily at 06:00 UTC)
-                 │
-                 ▼
-Step Functions: pedalcity-etl-pipeline
-        ┌────────┴────────┐
-        ▼                 ▼
-Clean stations        Clean trips
-        └────────┬────────┘
-                 ▼
-     Amazon S3 cleaned and quarantine outputs
-                 │
-                 ▼
- CloudWatch monitoring → SNS notifications
+S3 (raw data) → AWS Glue (cleaning) → S3 (clean data)
+                                      ↑
+                         Step Functions (orchestration)
+                                      ↑
+                       CloudWatch Alarm (failure monitoring)
+                                      ↑
+                           SNS (email alerts)
 ```
 
-The state machine runs the station job before the trips job. The trips job validates trip fields, checks station references, and routes records to the appropriate S3 output zones.
-
-## Repository structure
+## Repository Structure
 
 ```text
 pedalcity-aws-data-pipeline/
-├── README.md
 ├── glue/
-│   ├── clean_stations.py             # Glue station job script
-│   └── clean_trips.py                # Glue trip validation and routing script
+│   ├── clean_stations.py        # Glue job - cleans raw station data
+│   └── clean_trips.py           # Glue job - cleans raw trip data
 ├── step-functions/
-│   └── pedalcity-etl-pipeline.json   # Sequential state machine definition
+│   └── pedalcity-etl-pipeline.json # State machine definition
 ├── cloudwatch/
-│   ├── alarms.md                     # Alarm documentation
-│   └── alarms.json                   # CloudWatch alarm configuration
-├── glue_jobs/                        # Existing deployment Glue job scripts
-├── sql/                              # Athena queries
-├── docs/                             # Project documentation
-├── airflow/                          # Optional Airflow orchestration
-├── terraform/                        # Terraform deployment guide and files
-├── cloudformation/                   # CloudFormation deployment guide and files
-├── cdk/                              # AWS CDK app and guide
-└── cli/                              # AWS CLI deployment guide and files
+│   ├── alarms.md                # Alarm documentation
+│   └── alarms.json              # Alarm JSON definition
+└── README.md
 ```
 
-## Pipeline resources
+## AWS Resources
 
-### AWS Glue jobs
+### Glue Jobs
 
-| Job name | Script | Purpose |
+| Job Name | Script | Description |
 |---|---|---|
-| `pedalcity-clean-stations` | [`glue/clean_stations.py`](glue/clean_stations.py) | Reads the stations table from the Glue Data Catalog. |
-| `pedalcity-clean-trips` | [`glue/clean_trips.py`](glue/clean_trips.py) | Validates trips, separates failed-quality records, and identifies trips with unmatched stations. |
+| `pedalcity-clean-stations` | `glue/clean_stations.py` | Cleans raw station data |
+| `pedalcity-clean-trips` | `glue/clean_trips.py` | Cleans raw trip data |
 
-### AWS Step Functions
+### Step Functions
 
-| State machine | Definition | Behavior |
+| State Machine | Definition | Description |
 |---|---|---|
-| `pedalcity-etl-pipeline` | [`step-functions/pedalcity-etl-pipeline.json`](step-functions/pedalcity-etl-pipeline.json) | Runs station cleaning, then trip cleaning; retries task failures and routes exhausted failures to `PipelineFailed`. |
+| `pedalcity-etl-pipeline` | `step-functions/pedalcity-etl-pipeline.json` | Orchestrates Glue jobs sequentially |
 
-Each task has a one-hour timeout and a retry policy with a 60-second initial interval, three maximum attempts, and a backoff rate of 2.
+### CloudWatch & SNS
 
-### CloudWatch alarms
+| Resource | Description |
+|---|---|
+| `pedalcity-execution-failed` | Alarm — fires when Step Functions execution fails |
+| `pedalcity-pipeline-alerts` | SNS topic — sends email notification on alarm |
 
-- [`cloudwatch/alarms.md`](cloudwatch/alarms.md) documents the Glue job failure alarm.
-- [`cloudwatch/alarms.json`](cloudwatch/alarms.json) contains its JSON configuration, including its metric, dimensions, threshold, and SNS action.
+## Pipeline Flow
 
-Check the alarm's configured metric dimensions and SNS topic ARN against the AWS resources in your account before deploying or updating it.
+1. Step Functions triggers `pedalcity-etl-pipeline`
+2. Runs `pedalcity-clean-stations` first
+3. On success, runs `pedalcity-clean-trips`
+4. Each job retries up to 3 times on failure (60s interval, 2x backoff)
+5. On any execution failure, CloudWatch alarm fires → SNS sends email alert
 
-## Pipeline flow
+## Changelog
 
-1. EventBridge Scheduler starts `pedalcity-etl-pipeline` daily at 06:00 UTC.
-2. Step Functions runs `pedalcity-clean-stations`.
-3. If station cleaning succeeds, Step Functions runs `pedalcity-clean-trips`.
-4. The trip job applies data-quality checks for `trip_id`, `station_id`, and `duration_min`, then checks station references.
-5. The trip job writes outputs to S3:
-   - Valid trips with known stations: `cleaned/trips/`
-   - Records failing quality checks: `quarantine/failed_quality/`
-   - Valid trips with unmatched stations: `quarantine/orphan_stations/`
-6. CloudWatch alarms can notify the configured SNS topic when the configured Glue failure metric breaches its threshold.
+### Dec 3 2026
 
-## AWS services
-
-- **AWS Glue** — PySpark ETL jobs and Data Catalog
-- **AWS Step Functions** — Sequential workflow orchestration
-- **Amazon EventBridge Scheduler** — Daily pipeline trigger
-- **Amazon S3** — Raw, cleaned, and quarantine data storage
-- **Amazon CloudWatch** — Logs, metrics, and alarms
-- **Amazon SNS** — Alarm notifications
-- **AWS X-Ray** — State machine tracing, if enabled in the deployed configuration
-- **Amazon Athena** — SQL queries over cataloged data
-
-## Deployment options
-
-Choose one deployment method for each environment. These options can manage overlapping AWS resources and should not be applied together to the same resources.
-
-| Option | Best for | Guide |
-|---|---|---|
-| Terraform | Infrastructure as code | [terraform/](terraform/README.md) |
-| AWS CloudFormation | AWS-native infrastructure as code | [cloudformation/](cloudformation/README.md) |
-| AWS CDK (Python) | Defining infrastructure with Python | [cdk/](cdk/README.md) |
-| AWS CLI | Scripted, repeatable setup | [cli/](cli/README.md) |
-| Apache Airflow | Optional workflow orchestration | [airflow/](airflow/README.md) |
-| AWS Console | Manual setup and learning | Configure resources in the AWS Console. |
-
-Review each deployment guide and the target AWS account's resource names, IAM permissions, region, bucket, alarm dimensions, and SNS topic before deploying. AWS resources may incur charges.
-
-## Deployment region
-
-The documented AWS region is `us-east-1` (N. Virginia). Confirm the region used by your own deployment before applying configuration.
-
-## Further documentation
-
-- [Challenges and lessons learned](docs/challenges.md)
+- Fixed typo in Glue job name: `padalcity-clean-stations` → `pedalcity-clean-stations`
+- Deleted duplicate job `pedalcity-clean-stations-copy`
+- Updated state machine definition to reference corrected job name
+- Created CloudWatch alarm `pedalcity-execution-failed` monitoring Step Functions
+- Created SNS topic `pedalcity-pipeline-alerts` for email notifications
+- Added full repo documentation
