@@ -1,0 +1,21 @@
+{
+  "AlarmName": "pedalcity-glue-job-failure",
+  "AlarmDescription": "Triggers when any PedalCity Glue job fails",
+  "Namespace": "Glue",
+  "MetricName": "glue.driver.aggregate.numFailedTasks",
+  "Dimensions": [
+    {
+      "Name": "JobName",
+      "Value": "pedalcity-clean-stations"
+    }
+  ],
+  "Statistic": "Sum",
+  "Period": 300,
+  "EvaluationPeriods": 1,
+  "Threshold": 1,
+  "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+  "TreatMissingData": "notBreaching",
+  "AlarmActions": [
+    "arn:aws:sns:us-east-1:207534072608:pedalcity-alerts"
+  ]
+}
