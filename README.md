@@ -190,9 +190,9 @@ The execution role must also allow Athena to write query results to `s3://pedalc
 5. **Cataloging (Glue Crawlers and Data Catalog)** — Crawlers catalog S3 data in the `pedalcity` database so Athena can query the outputs. Keep output table metadata current before validation.
 6. **Monitoring (CloudWatch and SNS)** — CloudWatch monitors failed Step Functions executions and sends alarm notifications through SNS.
 
-## Changelog
+##Step-Run Screen Shot:
 <img width="1324" height="1029" alt="stepfunctions_graph (1)_edited" src="https://github.com/user-attachments/assets/b6b73fd5-147a-4126-b94b-e88ff0845625" />
-
+## Changelog
 ### December 3, 2026
 
 - Fixed the Glue job name typo: `padalcity-clean-stations` → `pedalcity-clean-stations`
