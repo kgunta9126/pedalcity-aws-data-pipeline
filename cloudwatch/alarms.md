@@ -1,12 +1,14 @@
 # CloudWatch Alarms
 
-## Glue Job Failure Alarm
+## Step Functions Execution Failure Alarm
 
 | Setting | Value |
 |---|---|
-| **Alarm Name** | pedalcity-glue-job-failure |
-| **Metric** | Glue job failed runs |
-| **Jobs Monitored** | pedalcity-clean-stations, pedalcity-clean-trips |
-| **Threshold** | >= 1 failure |
+| **Alarm Name** | pedalcity-execution-failed |
+| **Metric** | ExecutionsFailed |
+| **Namespace** | AWS/States |
+| **Resource Monitored** | pedalcity-etl-pipeline (State Machine) |
+| **Threshold** | > 1 failed execution |
 | **Period** | 5 minutes |
-| **Action** | SNS notification |
+| **SNS Topic** | pedalcity-pipeline-alerts |
+| **State** | INSUFFICIENT_DATA (no executions yet) |
