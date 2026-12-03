@@ -45,7 +45,7 @@ The pipeline infrastructure can be provisioned using different approaches:
 | AWS CLI | Scripted setup and repeatable commands | Beginner–Intermediate | [cli/](cli/README.md) |
 | AWS Console | Manual setup and learning AWS services | Beginner | Set up resources in the AWS Console |
 
-Each infrastructure option is documented separately. Choose one deployment method for an environment; the methods manage overlapping AWS resources and should not be applied together to the same resources.
+Each infrastructure option is documented separately. Choose one deployment method for an environment; the methods manage overlapping AWS resources and should not be applied together to the same environment.
 
 ## Pipeline Logic
 
@@ -64,6 +64,7 @@ Each infrastructure option is documented separately. Choose one deployment metho
 pedalcity-aws-data-pipeline/
 ├── README.md
 ├── glue_jobs/
+│   ├── pedalcity-clean-stations.py
 │   └── pedalcity-clean-trips.py
 ├── sql/
 ├── docs/
@@ -72,6 +73,22 @@ pedalcity-aws-data-pipeline/
 ├── cdk/                # AWS CDK app in Python and guide
 └── cli/                # AWS CLI deployment script and guide
 ```
+
+## Glue Jobs
+
+| Job Name | Description |
+|---|---|
+| `pedalcity-clean-stations` | Cleans raw station data |
+| `pedalcity-clean-trips` | Cleans raw trip data |
+
+## Step Functions Pipeline
+
+State machine: `pedalcity-etl-pipeline`
+
+- Runs `pedalcity-clean-stations` before `pedalcity-clean-trips`.
+- Retries failed jobs up to three times, with a 60-second interval and a backoff rate of 2.
+- Sets a one-hour timeout for each job.
+- Transitions to `PipelineFailed` if a job fails.
 
 ## Key Concepts Demonstrated
 
@@ -94,108 +111,22 @@ pedalcity-aws-data-pipeline/
 
 See [docs/challenges.md](docs/challenges.md).
 
-AdditionalAdded Features:
-Component	Status
-Glue Jobs (CleanStations + CleanTrips)	✅
-Step Functions Pipeline	✅
-EventBridge Schedule (today 06:00 UTC)	✅
-SNS Email Alerts	✅
-CloudWatch Logging	✅
-X-Ray Tracing	✅
-CloudWatch Alarm	✅
+## Additional Features
 
-## PedalCity ETL Pipeline — Architecture
+| Component | Status |
+|---|---|
+| Glue Jobs (CleanStations + CleanTrips) | ✅ |
+| Step Functions Pipeline | ✅ |
+| EventBridge Schedule (daily at 06:00 UTC) | ✅ |
+| SNS Email Alerts | ✅ |
+| CloudWatch Logging | ✅ |
+| X-Ray Tracing | ✅ |
+| CloudWatch Alarm | ✅ |
 
-```
-┌─────────────────────────────────────────────────────────────────┐
-│                        TRIGGER LAYER                           │
-│                                                                 │
-│          Amazon EventBridge Scheduler                           │
-│          Schedule: Daily at 06:00 UTC                           │
-└─────────────────────┬───────────────────────────────────────────┘
-                      │ Triggers
-                      ▼
-┌─────────────────────────────────────────────────────────────────┐
-│                     ORCHESTRATION LAYER                         │
-│                                                                 │
-│          AWS Step Functions                                     │
-│          State Machine: pedalcity-etl-pipeline                  │
-│                                                                 │
-│    ┌─────────────────┐       ┌─────────────────┐               │
-│    │  CleanStations  │──────▶│   CleanTrips    │               │
-│    │   (Glue Job)    │       │   (Glue Job)    │               │
-│    └─────────────────┘       └─────────────────┘               │
-└─────────────────────┬───────────────────────────────────────────┘
-                      │ Reads/Writes
-                      ▼
-┌─────────────────────────────────────────────────────────────────┐
-│                       STORAGE LAYER                             │
-│                                                                 │
-│          Amazon S3                                              │
-│          Raw data (input) → Cleaned data (output)               │
-└─────────────────────────────────────────────────────────────────┘
-                      │
-                      ▼
-┌─────────────────────────────────────────────────────────────────┐
-│                      MONITORING LAYER                           │
-│                                                                 │
-│  CloudWatch Logs        X-Ray Tracing       CloudWatch Alarm    │
-│  (Execution errors)     (End-to-end trace)  (ExecutionsFailed)  │
-│                                    │                            │
-│                                    ▼                            │
-│                          SNS Topic → Email Alert                │
-│                          pedalcity-pipeline-alerts              │
-└─────────────────────────────────────────────────────────────────┘
-```
-
-## Component Connections
-
-| From | To | How | Purpose |
-|------|-----|-----|---------|
-| **EventBridge Scheduler** | **Step Functions** | IAM Role trigger | Starts the pipeline daily at 06:00 UTC |
-| **Step Functions** | **Glue Job: CleanStations** | StartJobRun state | Runs station data cleaning first |
-| **Step Functions** | **Glue Job: CleanTrips** | StartJobRun state | Runs trip data cleaning after stations succeed |
-| **Glue Jobs** | **Amazon S3** | Read/Write | Reads raw data, writes cleaned output |
-| **Step Functions** | **CloudWatch Logs** | Log group: pedalcity-etl-pipeline | Sends ERROR-level execution logs |
-| **Step Functions** | **X-Ray** | Active tracing | Sends trace data for every execution |
-| **CloudWatch** | **SNS Topic** | Alarm: pedalcity-execution-failed | Triggers alert when ExecutionsFailed ≥ 1 |
-| **SNS Topic** | **Email** | Subscription | Delivers failure notification to owner |
-
-
-**Overview:**
-
-# PedalCity ETL Pipeline
-
-An automated serverless ETL pipeline built on AWS that cleans and processes bike-share data (stations and trips) on a daily schedule.
-
-## Architecture Overview
-
-The pipeline follows a trigger → orchestrate → process → store pattern, with full observability through logging, tracing, and alerting.
-
-## Pipeline Steps
-
-1. **EventBridge Scheduler** triggers the pipeline daily at 06:00 UTC
-2. **AWS Step Functions** orchestrates the workflow:
-   - Step 1: Run `CleanStations` Glue job
-   - Step 2: Run `CleanTrips` Glue job (only if Step 1 succeeds)
-3. **AWS Glue** jobs read raw data from S3, clean it, and write output back to S3
-
-## AWS Services
-
-- **AWS Glue** — PySpark ETL jobs for data cleaning
-- **AWS Step Functions** — Workflow orchestration with sequential state machine
-- **Amazon EventBridge** — Cron-based daily scheduler
-- **Amazon S3** — Raw and cleaned data storage
-- **Amazon CloudWatch Logs** — Execution error logging
-- **Amazon CloudWatch Alarms** — Failure alerting
-- **AWS X-Ray** — Distributed tracing
-- **Amazon SNS** — Email notifications
-- **AWS IAM** — Least-privilege execution roles
-
-## Monitoring & Observability
+## Monitoring and Observability
 
 | Signal | Tool | Details |
-|--------|------|---------|
+|---|---|---|
 | Error logs | CloudWatch Logs | Log group: `pedalcity-etl-pipeline`, level: ERROR |
 | Execution traces | AWS X-Ray | Active tracing enabled on state machine |
 | Failure alerts | CloudWatch Alarm + SNS | Email alert when `ExecutionsFailed >= 1` |
@@ -207,13 +138,10 @@ The pipeline follows a trigger → orchestrate → process → store pattern, wi
 ## Key Resources
 
 | Resource | Name |
-|----------|------|
+|---|---|
 | State Machine | `pedalcity-etl-pipeline` |
-| Glue Job 1 | `CleanStations` |
-| Glue Job 2 | `CleanTrips` |
+| Glue Job 1 | `pedalcity-clean-stations` |
+| Glue Job 2 | `pedalcity-clean-trips` |
 | Log Group | `pedalcity-etl-pipeline` |
 | SNS Topic | `pedalcity-pipeline-alerts` |
 | CloudWatch Alarm | `pedalcity-execution-failed` |
-
-
-
