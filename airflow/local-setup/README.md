@@ -1,99 +1,58 @@
-# Run the PedalCity Airflow DAG locally
+# Run the PedalCity Airflow DAG locally with Docker
 
-This optional setup runs Apache Airflow on your computer and connects it to AWS. It is separate from the existing [`airflow/`](../README.md) DAG setup, which documents the repository's MWAA-oriented workflow.
+This optional setup runs the repository's existing Airflow DAG locally in Docker and connects it to AWS. It does not provision AWS resources or change the separate Amazon MWAA setup documented in [`airflow/README.md`](../README.md).
 
-> **AWS costs and access:** Airflow itself runs locally, but the DAG starts AWS Glue jobs and crawlers and runs Athena queries. Those AWS services and S3 storage may incur charges. Use an AWS identity with only the permissions needed for this pipeline, and never commit AWS access keys or secrets.
+> **AWS costs and access:** Triggering the DAG starts AWS Glue jobs and crawlers and runs Athena queries; S3 and those AWS services may incur charges. Use an AWS identity with only the permissions the pipeline needs. Do not put AWS access keys in this repository or in the Compose file.
 
 ## Prerequisites
 
-- Python 3.10 or 3.11 and `venv`.
-- An AWS account with the pipeline's S3 bucket, Glue job and crawlers, Glue Data Catalog tables, and Athena configured.
-- AWS credentials available locally, preferably through an AWS CLI profile or IAM Identity Center (`aws configure sso`).
+- Docker Engine and the Docker Compose plugin (`docker compose`).
+- AWS CLI configured with a profile that can access this pipeline's S3 bucket, Glue resources, and Athena. The Compose setup mounts your local `~/.aws` directory read-only.
+- The deployed resource names and bucket must match the DAG. The DAG currently reads `pedalcity_bucket` from an Airflow Variable; its value must be your bucket name.
 
-The DAG uses the sample bucket `pedalcity-dataops-jhu-ale-11142026` and region `us-east-1`. Update the bucket name and Athena output location in `dags/pedalcity_pipeline_dag.py` if your deployment uses different values. Confirm the job name, crawler names, database, and table names match your deployed resources before triggering it.
+## Configure and start
 
-## Install Airflow
-
-From the repository root, create and activate a virtual environment:
+From the repository root:
 
 ```sh
-python3 -m venv .venv-airflow
-source .venv-airflow/bin/activate
+cd airflow/local-setup
+cp .env.example .env
 ```
 
-On Windows PowerShell, use `py -3.10 -m venv .venv-airflow` and activate it with `.venv-airflow\\Scripts\\Activate.ps1`.
+Edit `.env` and set `AIRFLOW_UID` to your host user's numeric ID (`id -u` on Linux/macOS) and `AWS_PROFILE` to the AWS CLI profile to use. `AIRFLOW_ADMIN_PASSWORD` can optionally be set to replace the local default login password. The `.env` file is ignored by Git.
 
-Install pinned versions using the official Airflow constraints file for your Python version. This avoids incompatible dependency upgrades:
+Confirm that `~/.aws` contains the selected profile. On Linux/macOS, then initialize the database and create the local admin user:
 
 ```sh
-PYTHON_VERSION="$(python -c 'import sys; print(f"{sys.version_info.major}.{sys.version_info.minor}")')"
-pip install -r airflow/local-setup/requirements.txt \\
-  --constraint "https://raw.githubusercontent.com/apache/airflow/constraints-2.8.0/constraints-${PYTHON_VERSION}.txt"
+docker compose up airflow-init
 ```
 
-Set Airflow's home directory and point it at this setup's DAG folder:
+Start the services:
 
 ```sh
-export AIRFLOW_HOME="$PWD/.airflow"
-export AIRFLOW__CORE__DAGS_FOLDER="$PWD/airflow/local-setup/dags"
-airflow db init
+docker compose up -d
 ```
 
-For Windows PowerShell, set the same variables with `$env:AIRFLOW_HOME="$PWD/.airflow"` and `$env:AIRFLOW__CORE__DAGS_FOLDER="$PWD/airflow/local-setup/dags"`.
+Open <http://localhost:8080>. The default local login is `airflow` / `airflow`, unless you set `AIRFLOW_ADMIN_PASSWORD` in `.env` before initialization. Change the password for any shared or non-disposable environment.
 
-Create a local Airflow admin user (choose a unique password):
+## Configure the DAG and AWS connection
+
+1. In the Airflow UI, go to **Admin → Variables** and add `pedalcity_bucket` with the bucket name created for your deployment.
+2. Go to **Admin → Connections** and edit `aws_default`. Set the connection type to **Amazon Web Services** and set Extra to `{"region_name":"us-east-1","profile_name":"YOUR_AWS_PROFILE"}`. This profile must match `AWS_PROFILE` in `.env`. The DAG uses the AWS connection and region for its S3, Glue, and Athena operations.
+3. Enable `pedalcity_data_pipeline`, then trigger it manually. The repo DAG waits for raw CSV inputs, starts `pedalcity-data-quality-pipeline`, runs raw and output Glue crawlers, and validates clean and quarantine tables with Athena. Confirm all resource names and the Athena workgroup/output configuration match your AWS deployment before triggering.
+
+Airflow runs locally, but the DAG calls real AWS services and uses your configured S3 bucket. The Docker setup installs `apache-airflow-providers-amazon==8.19.0` into the Airflow containers.
+
+## Stop and reset
 
 ```sh
-airflow users create \
-  --username admin \
-  --password 'REPLACE_WITH_A_STRONG_LOCAL_PASSWORD' \
-  --firstname Admin \
-  --lastname User \
-  --role Admin \
-  --email admin@pedalcity.com
+docker compose down
 ```
 
-## Configure AWS credentials
-
-The DAG uses the Airflow connection ID `aws_default`. For a local profile, set its `aws_profile` extra without entering long-lived keys in the UI:
-
-1. In a separate terminal, activate the same virtual environment and set the same `AIRFLOW_HOME` and DAG-folder environment variables.
-2. Open `http://localhost:8080`, then go to **Admin → Connections** and edit or add `aws_default`.
-3. Set **Connection Type** to **Amazon Web Services**. In **Extra**, use `{"region_name":"us-east-1","profile_name":"YOUR_AWS_PROFILE"}`. Replace the profile name with the one configured on your computer.
-4. Check that the selected AWS identity can list/read the source S3 prefixes, start and inspect the named Glue job and crawlers, run/get Athena query results, and access the Athena results location.
-
-If you use IAM Identity Center or another credential provider, authenticate with the AWS CLI first and configure the connection according to your provider. Avoid putting access keys in this repository or in shell history. Check the active identity with `aws sts get-caller-identity --profile YOUR_AWS_PROFILE`.
-
-## Start Airflow and run the DAG
-
-Use two terminals, both with the virtual environment activated and the Airflow environment variables set.
-
-Terminal 1:
+To also delete the local Airflow database and run history:
 
 ```sh
-airflow webserver --port 8080
+docker compose down --volumes --remove-orphans
 ```
 
-Terminal 2:
-
-```sh
-airflow scheduler
-```
-
-Then:
-
-1. Visit `http://localhost:8080` and sign in with the local admin user.
-2. Find `pedalcity_data_pipeline` and enable it.
-3. Select **Trigger DAG** to run it manually.
-4. Inspect the task logs and confirm that the sensors, Glue job, crawlers, and Athena validation all succeed.
-
-The DAG waits for matching CSV files under `raw/trips/` and `raw/stations/`, starts the Glue ETL job, runs the failed-quality and orphan-stations crawlers in parallel, and then runs an Athena query that counts the three output tables.
-
-## Troubleshooting and cleanup
-
-- **DAG import error:** Confirm the virtual environment is active and both pinned packages installed; check the DAG import errors in the Airflow UI.
-- **S3 sensor timeout:** Verify the bucket, region, AWS profile, permissions, and that matching `.csv` objects exist under both prefixes.
-- **Glue/Athena errors:** Verify the configured resource and catalog names, IAM permissions, and Athena output location.
-- **Stop Airflow:** Press `Ctrl+C` in both terminals. Remove the local environment and metadata with `rm -rf .venv-airflow .airflow` when you no longer need them (PowerShell: `Remove-Item -Recurse -Force .venv-airflow, .airflow`).
-
-Do not commit `.venv-airflow/`, `.airflow/`, Airflow logs, or local AWS credentials.
+Logs are stored in the ignored `logs/` directory. Do not commit `.env`, AWS credentials, Airflow logs, or database volumes. On Windows, ensure Docker Desktop can access the repository and your AWS configuration directory; adapt the AWS volume path if needed.

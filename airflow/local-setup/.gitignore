@@ -1,0 +1,3 @@
+# Local-only Airflow state and credentials. Never commit these files.
+.env
+logs/
