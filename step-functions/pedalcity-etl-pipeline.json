@@ -1,5 +1,5 @@
 {
-  "Comment": "PedalCity ETL Pipeline with Athena post-cleaning validation",
+  "Comment": "PedalCity ETL Pipeline",
   "StartAt": "CleanStations",
   "States": {
     "CleanStations": {
@@ -52,54 +52,40 @@
       "Type": "Task",
       "Resource": "arn:aws:states:::athena:startQueryExecution.sync",
       "Parameters": {
-        "QueryString": "SELECT (SELECT COUNT(*) FROM pedalcity.stations WHERE station_id IS NULL) AS null_station_ids, (SELECT COUNT(*) FROM pedalcity.trips) AS trip_count, (SELECT COUNT(*) FROM pedalcity.quarantine_orphan_stations) AS orphan_trip_count, (SELECT COUNT(*) FROM pedalcity.quarantine_failed_quality) AS failed_quality_count",
-        "WorkGroup": "pedalcity-workgroup"
-      },
-      "ResultPath": "$.AthenaExecution",
-      "Retry": [
-        {
-          "ErrorEquals": ["States.ALL"],
-          "IntervalSeconds": 30,
-          "MaxAttempts": 2,
-          "BackoffRate": 2
+        "QueryString": "SELECT (SELECT COUNT(*) FROM pedalcity.stations WHERE station_id IS NULL) AS null_station_ids, (SELECT COUNT(*) FROM pedalcity.trips) AS trip_count, (SELECT COUNT(*) FROM pedalcity.quarantine_orphan_stations) AS orphan_trip_count, (SELECT COUNT(*) FROM pedalcity.quarantine_failed_quality) AS failed_quality_count;",
+        "WorkGroup": "pedalcity-workgroup",
+        "ResultConfiguration": {
+          "OutputLocation": "s3://pedalcity-dataops-jhu-ale-11142026/athena-results/"
         }
-      ],
+      },
       "Catch": [
         {
           "ErrorEquals": ["States.ALL"],
           "Next": "PipelineFailed"
         }
       ],
-      "Next": "ReadAthenaValidation"
+      "TimeoutSeconds": 300,
+      "Next": "CheckValidation"
     },
-    "ReadAthenaValidation": {
+    "CheckValidation": {
       "Type": "Task",
       "Resource": "arn:aws:states:::athena:getQueryResults",
       "Parameters": {
-        "QueryExecutionId.$": "$.AthenaExecution.QueryExecutionId"
+        "QueryExecutionId.$": "$.QueryExecution.QueryExecutionId"
       },
-      "ResultPath": "$.AthenaResults",
-      "Retry": [
-        {
-          "ErrorEquals": ["States.ALL"],
-          "IntervalSeconds": 5,
-          "MaxAttempts": 3,
-          "BackoffRate": 2
-        }
-      ],
       "Catch": [
         {
           "ErrorEquals": ["States.ALL"],
           "Next": "PipelineFailed"
         }
       ],
-      "Next": "CheckStationNulls"
+      "Next": "EvaluateValidation"
     },
-    "CheckStationNulls": {
+    "EvaluateValidation": {
       "Type": "Choice",
       "Choices": [
         {
-          "Variable": "$.AthenaResults.ResultSet.Rows[1].Data[0].VarCharValue",
+          "Variable": "$.ResultSet.Rows[1].Data[0].VarCharValue",
           "StringEquals": "0",
           "Next": "PipelineSucceeded"
         }
@@ -112,7 +98,7 @@
     "PipelineFailed": {
       "Type": "Fail",
       "Error": "PipelineError",
-      "Cause": "A Glue job failed or Athena post-cleaning validation failed"
+      "Cause": "A Glue job or Athena validation failed"
     }
   }
 }
