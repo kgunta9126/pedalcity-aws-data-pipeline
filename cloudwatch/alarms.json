@@ -1,21 +1,23 @@
 {
-  "AlarmName": "pedalcity-glue-job-failure",
-  "AlarmDescription": "Triggers when any PedalCity Glue job fails",
-  "Namespace": "Glue",
-  "MetricName": "glue.driver.aggregate.numFailedTasks",
+  "AlarmName": "pedalcity-execution-failed",
+  "AlarmDescription": "Triggers when pedalcity-etl-pipeline execution fails",
+  "Namespace": "AWS/States",
+  "MetricName": "ExecutionsFailed",
   "Dimensions": [
     {
-      "Name": "JobName",
-      "Value": "pedalcity-clean-stations"
+      "Name": "StateMachineArn",
+      "Value": "arn:aws:states:us-east-1:207534072608:stateMachine:pedalcity-etl-pipeline"
     }
   ],
   "Statistic": "Sum",
   "Period": 300,
   "EvaluationPeriods": 1,
+  "DatapointsToAlarm": 1,
   "Threshold": 1,
-  "ComparisonOperator": "GreaterThanOrEqualToThreshold",
-  "TreatMissingData": "notBreaching",
+  "ComparisonOperator": "GreaterThanThreshold",
+  "TreatMissingData": "missing",
+  "ActionsEnabled": true,
   "AlarmActions": [
-    "arn:aws:sns:us-east-1:207534072608:pedalcity-alerts"
+    "arn:aws:sns:us-east-1:207534072608:pedalcity-pipeline-alerts"
   ]
 }
