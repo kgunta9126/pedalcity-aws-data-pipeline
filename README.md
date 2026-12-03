@@ -93,3 +93,13 @@ pedalcity-aws-data-pipeline/
 ## Challenges and Lessons Learned
 
 See [docs/challenges.md](docs/challenges.md).
+
+AdditionalAdded Features:
+Component	Status
+Glue Jobs (CleanStations + CleanTrips)	✅
+Step Functions Pipeline	✅
+EventBridge Schedule (today 06:00 UTC)	✅
+SNS Email Alerts	✅
+CloudWatch Logging	✅
+X-Ray Tracing	✅
+CloudWatch Alarm	✅
