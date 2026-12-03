@@ -4,7 +4,7 @@ A cloud-native, end-to-end ETL pipeline built on AWS to ingest, clean, validate,
 
 ## Project Overview
 
-PedalCity processes raw station and trip data through Amazon S3, AWS Glue, Step Functions, and Amazon Athena. Glue jobs clean and validate the inputs, route failed and unmatched records to quarantine locations, and write analytics-ready data. Step Functions orchestrates the jobs and runs a post-cleaning Athena validation query. Glue Crawlers publish S3 data to the Glue Data Catalog, while CloudWatch and SNS provide failure notifications.
+PedalCity processes raw station and trip data through Amazon S3, AWS Glue, Step Functions, and Amazon Athena. Glue jobs clean and validate the inputs, route failed and unmatched records to quarantine locations, and expose clean and quarantine outputs through the AWS Glue Data Catalog for Athena validation.
 
 ## Architecture
 
@@ -18,7 +18,7 @@ PedalCity processes raw station and trip data through Amazon S3, AWS Glue, Step 
 │  ├── clean/trips/                    │
 │  └── quarantine/                     │
 │      ├── failed_quality/             │
-│      └── orphan_stations/             │
+│      └── orphan_stations/            │
 └──────────────────┬───────────────────┘
                    │
 ┌──────────────────▼───────────────────┐
@@ -33,7 +33,8 @@ PedalCity processes raw station and trip data through Amazon S3, AWS Glue, Step 
 │          AWS Step Functions          │
 │       pedalcity-etl-pipeline         │
 │ CleanStations → CleanTrips           │
-│ → AthenaValidation                   │
+│ → AthenaValidation → ReadAthena     │
+│ → CheckStationNulls                  │
 │ → PipelineSucceeded / PipelineFailed │
 └──────────────────┬───────────────────┘
                    │
@@ -88,7 +89,7 @@ pedalcity-dataops-jhu-ale-11142026/
 ### AWS Glue Jobs
 
 | Job Name | Glue Version | Worker Type | Workers | Description |
-|---|---|---|---:|---|
+|---|---|---:|---:|---|
 | `pedalcity-clean-stations` | 6.0 | G.1X | 10 | Cleans and validates raw station data |
 | `pedalcity-clean-trips` | 6.0 | G.1X | 10 | Cleans and validates raw trip data |
 
@@ -125,9 +126,14 @@ CleanTrips (pedalcity-clean-trips)
   │ Retry: 3 attempts, 60-second interval, 2x backoff
   ▼
 AthenaValidation
-  │ Submit validation query and inspect results
-  ├── Valid → PipelineSucceeded
-  └── Error or null station IDs found → PipelineFailed
+  │ Start Athena query in pedalcity-workgroup
+  ▼
+ReadAthenaValidation
+  │ Retrieve query results
+  ▼
+CheckStationNulls
+  ├── 0 null station IDs → PipelineSucceeded
+  └── Any other result or execution error → PipelineFailed
 ```
 
 ### Amazon Athena Validation
@@ -144,7 +150,24 @@ SELECT
 
 The state machine fails if the query fails or if `null_station_ids` is nonzero. The trip and quarantine counts are included in the query results for visibility; no acceptable-volume or quarantine thresholds are configured, so those counts do not currently determine success or failure.
 
-The referenced Catalog tables must exist and be current before validation runs. Ensure the clean and quarantine outputs have been cataloged by the applicable crawlers, or otherwise update the Catalog metadata after each run. The Step Functions execution role must be authorized to start Athena queries and retrieve their status and results. The Athena workgroup must also have an accessible query-results S3 location configured.
+The referenced Catalog tables must exist and be current before validation runs. Ensure the clean and quarantine outputs have been cataloged by the applicable crawlers, or otherwise update the Catalog metadata after each run. Athena query results are written to `s3://pedalcity-dataops-jhu-ale-11142026/athena-results/`.
+
+### Step Functions IAM Role
+
+The `pedalcity-etl-pipeline` execution role needs the following permissions. Resource scopes should be restricted to this pipeline's jobs, workgroup, Catalog resources, S3 location, SNS topic, and logging resources where possible.
+
+| Pipeline state | Actions granted | Resource scope |
+|---|---|---|
+| `CleanStations`, `CleanTrips` states | `glue:StartJobRun`, `glue:GetJobRun`, `glue:GetJobRuns`, `glue:BatchStopJobRun` | `arn:aws:glue:*:*:job/pedalcity-clean-*` |
+| `AthenaValidation` state | `athena:StartQueryExecution`, `athena:StopQueryExecution`, `athena:GetQueryExecution`, `athena:GetDataCatalog` | `pedalcity-workgroup`, `datacatalog/catalog`, `database/pedalcity`, `table/pedalcity/*` |
+| `ReadAthenaValidation` / `CheckStationNulls` states | `athena:GetQueryResults`, `athena:GetQueryResultsS3` | `workgroup/pedalcity-workgroup`, `arn:aws:s3:::pedalcity-dataops-jhu-ale-11142026/athena-results/*` |
+| Athena Catalog table access | `glue:GetDatabase`, `glue:GetTable`, `glue:GetTables`, `glue:GetPartitions` | `datacatalog/catalog`, `database/pedalcity`, `table/pedalcity/*` |
+| Athena Lake Formation table access | `lakeformation:GetDataAccess` | `*` |
+| Pipeline error logging | `logs:CreateLogDelivery`, `logs:PutResourcePolicy`, `logs:DescribeLogGroups`, `logs:DescribeResourcePolicies`, `logs:CreateLogStream`, `logs:PutLogEvents` | `*` |
+| X-Ray tracing | `xray:PutTraceSegments`, `xray:PutTelemetryRecords` | `*` |
+| `PipelineFailed` → SNS alert | `sns:Publish` | `arn:aws:sns:<region>:<account-id>:pedalcity-pipeline-alerts` |
+
+The execution role must also allow Athena to write query results to `s3://pedalcity-dataops-jhu-ale-11142026/athena-results/`. The Athena identity may additionally need Glue Catalog and S3 permissions when Lake Formation or bucket policies enforce them.
 
 ### Amazon CloudWatch
 
@@ -164,7 +187,7 @@ The referenced Catalog tables must exist and be current before validation runs. 
 2. **Transformation (AWS Glue)** — The station and trip jobs clean and validate their respective inputs.
 3. **Orchestration (Step Functions)** — Jobs run sequentially: stations, trips, then Athena validation. Glue tasks retry up to three times with exponential backoff; task errors route to `PipelineFailed`.
 4. **Validation (Amazon Athena)** — A query checks for null station IDs and reports clean-trip and quarantine row counts. Only the null-station check is currently a pass/fail condition.
-5. **Cataloging (Glue Crawlers and Data Catalog)** — Crawlers catalog S3 data in the `pedalcity` database so Athena can query the outputs. Keep the output table metadata current before the validation state executes.
+5. **Cataloging (Glue Crawlers and Data Catalog)** — Crawlers catalog S3 data in the `pedalcity` database so Athena can query the outputs. Keep output table metadata current before validation.
 6. **Monitoring (CloudWatch and SNS)** — CloudWatch monitors failed Step Functions executions and sends alarm notifications through SNS.
 
 ## Changelog
@@ -177,7 +200,7 @@ The referenced Catalog tables must exist and be current before validation runs. 
 - Created the `pedalcity-execution-failed` CloudWatch alarm for Step Functions
 - Created the `pedalcity-pipeline-alerts` SNS topic for email notifications
 - Added Athena post-cleaning validation to the Step Functions definition
-- Documented the project and validation prerequisites
+- Documented the project, Athena validation prerequisites, and Step Functions IAM permissions
 
 ### November 2026
 
