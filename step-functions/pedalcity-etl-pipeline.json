@@ -1,5 +1,5 @@
 {
-  "Comment": "PedalCity ETL Pipeline",
+  "Comment": "PedalCity ETL pipeline — clean, crawl, validate",
   "StartAt": "CleanStations",
   "States": {
     "CleanStations": {
@@ -8,22 +8,13 @@
       "Parameters": {
         "JobName": "pedalcity-clean-stations"
       },
-      "Retry": [
-        {
-          "ErrorEquals": ["States.ALL"],
-          "IntervalSeconds": 60,
-          "MaxAttempts": 3,
-          "BackoffRate": 2
-        }
-      ],
+      "Next": "CleanTrips",
       "Catch": [
         {
           "ErrorEquals": ["States.ALL"],
           "Next": "PipelineFailed"
         }
-      ],
-      "TimeoutSeconds": 3600,
-      "Next": "CleanTrips"
+      ]
     },
     "CleanTrips": {
       "Type": "Task",
@@ -31,41 +22,85 @@
       "Parameters": {
         "JobName": "pedalcity-clean-trips"
       },
-      "Retry": [
-        {
-          "ErrorEquals": ["States.ALL"],
-          "IntervalSeconds": 60,
-          "MaxAttempts": 3,
-          "BackoffRate": 2
-        }
-      ],
+      "Next": "CrawlCleanData",
       "Catch": [
         {
           "ErrorEquals": ["States.ALL"],
           "Next": "PipelineFailed"
         }
+      ]
+    },
+    "CrawlCleanData": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::aws-sdk:glue:startCrawler",
+      "Parameters": {
+        "Name": "pedalcity-clean-crawler"
+      },
+      "Next": "WaitForCrawler",
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "Next": "PipelineFailed"
+        }
+      ]
+    },
+    "WaitForCrawler": {
+      "Type": "Wait",
+      "Seconds": 30,
+      "Next": "GetCrawlerStatus"
+    },
+    "GetCrawlerStatus": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::aws-sdk:glue:getCrawler",
+      "Parameters": {
+        "Name": "pedalcity-clean-crawler"
+      },
+      "Next": "CheckCrawlerStatus",
+      "Catch": [
+        {
+          "ErrorEquals": ["States.ALL"],
+          "Next": "PipelineFailed"
+        }
+      ]
+    },
+    "CheckCrawlerStatus": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.Crawler.State",
+          "StringEquals": "READY",
+          "Next": "AthenaValidation"
+        },
+        {
+          "Variable": "$.Crawler.State",
+          "StringEquals": "RUNNING",
+          "Next": "WaitForCrawler"
+        },
+        {
+          "Variable": "$.Crawler.State",
+          "StringEquals": "STOPPING",
+          "Next": "WaitForCrawler"
+        }
       ],
-      "TimeoutSeconds": 3600,
-      "Next": "AthenaValidation"
+      "Default": "PipelineFailed"
     },
     "AthenaValidation": {
       "Type": "Task",
       "Resource": "arn:aws:states:::athena:startQueryExecution.sync",
       "Parameters": {
-        "QueryString": "SELECT (SELECT COUNT(*) FROM pedalcity.stations WHERE station_id IS NULL) AS null_station_ids, (SELECT COUNT(*) FROM pedalcity.trips) AS trip_count, (SELECT COUNT(*) FROM pedalcity.quarantine_orphan_stations) AS orphan_trip_count, (SELECT COUNT(*) FROM pedalcity.quarantine_failed_quality) AS failed_quality_count;",
+        "QueryString": "SELECT (SELECT COUNT(*) FROM pedalcity.cleaned_stations WHERE station_id IS NULL) AS null_station_ids, (SELECT COUNT(*) FROM pedalcity.cleaned_trips) AS trip_count, (SELECT COUNT(*) FROM pedalcity.quarantine_orphan_stations) AS orphan_trip_count, (SELECT COUNT(*) FROM pedalcity.quarantine_failed_quality) AS failed_quality_count",
         "WorkGroup": "pedalcity-workgroup",
         "ResultConfiguration": {
           "OutputLocation": "s3://pedalcity-dataops-jhu-ale-11142026/athena-results/"
         }
       },
+      "Next": "CheckValidation",
       "Catch": [
         {
           "ErrorEquals": ["States.ALL"],
           "Next": "PipelineFailed"
         }
-      ],
-      "TimeoutSeconds": 300,
-      "Next": "CheckValidation"
+      ]
     },
     "CheckValidation": {
       "Type": "Task",
@@ -73,13 +108,13 @@
       "Parameters": {
         "QueryExecutionId.$": "$.QueryExecution.QueryExecutionId"
       },
+      "Next": "EvaluateValidation",
       "Catch": [
         {
           "ErrorEquals": ["States.ALL"],
           "Next": "PipelineFailed"
         }
-      ],
-      "Next": "EvaluateValidation"
+      ]
     },
     "EvaluateValidation": {
       "Type": "Choice",
@@ -98,7 +133,7 @@
     "PipelineFailed": {
       "Type": "Fail",
       "Error": "PipelineError",
-      "Cause": "A Glue job or Athena validation failed"
+      "Cause": "One or more pipeline steps failed or Athena found null station IDs"
     }
   }
 }
