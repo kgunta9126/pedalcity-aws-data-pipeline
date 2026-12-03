@@ -191,6 +191,7 @@ The execution role must also allow Athena to write query results to `s3://pedalc
 6. **Monitoring (CloudWatch and SNS)** — CloudWatch monitors failed Step Functions executions and sends alarm notifications through SNS.
 
 ## Changelog
+<img width="1324" height="1029" alt="stepfunctions_graph (1)_edited" src="https://github.com/user-attachments/assets/b6b73fd5-147a-4126-b94b-e88ff0845625" />
 
 ### December 3, 2026
 
