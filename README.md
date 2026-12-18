@@ -107,6 +107,19 @@ pedalcity-dataops-jhu-ale-11142026/
 |---|---|
 | `pedalcity` | Central metadata catalog for PedalCity tables, including clean and quarantine outputs |
 
+#### Glue Data Catalog Table Details
+
+Column types below identify the columns referenced in the repository's Glue jobs and Athena SQL. Physical types may be updated by the Glue crawler; verify the final types in the Athena `DESCRIBE` or Glue table schema when the source file format changes.
+
+| Table | Data held | Purpose | Columns | Athena/Glue data type |
+|---|---|---|---|---|
+| `pedalcity.stations` | Station reference records | Provides valid station identifiers used to determine whether a trip belongs to a known station. The station-cleaning job removes rows with a null `station_id`. | `station_id` | `string` |
+| `pedalcity.trips` | Bike-share trip records | Stores trips that pass required-field and positive-duration quality checks and match an existing station. | `trip_id`, `station_id`, `duration_min` | `trip_id: string`; `station_id: string`; `duration_min: double` |
+| `pedalcity.quarantine_orphan_stations` | Trips that pass quality checks but do not match a cataloged station | Holds unmatched trip records for investigation so they do not enter the clean-trip output. | `trip_id`, `station_id`, `duration_min` | `trip_id: string`; `station_id: string`; `duration_min: double` |
+| `pedalcity.quarantine_failed_quality` | Trips that fail one or more data-quality checks | Holds rejected trip records and identifies the rule failures for correction and monitoring. | `trip_id`, `station_id`, `duration_min`, `is_invalid_duration`, `DataQualityRulesFail`, `DataQualityEvaluationResult`, `failed_rules` | `trip_id: string`; `station_id: string`; `duration_min: double`; `is_invalid_duration: boolean`; `DataQualityRulesFail: array<string>`; `DataQualityEvaluationResult: string`; `failed_rules: string` |
+
+The trip data-quality rules require `trip_id` and `station_id` to be populated and `duration_min` to be greater than zero. Trips meeting those rules and matching a station are written to `trips`; unmatched trips are written to `quarantine_orphan_stations`; and trips failing quality rules are written to `quarantine_failed_quality`.
+
 ### AWS Step Functions
 
 | State Machine | Type | Description |
